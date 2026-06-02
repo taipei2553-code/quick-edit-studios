@@ -1,9 +1,6 @@
 const CLIPDROP_KEY=import.meta.env.VITE_CLIPDROP_KEY;
 const RBG_KEY=import.meta.env.VITE_RBG_KEY;
 const VISION_KEY=import.meta.env.VITE_VISION_KEY;
-const CLD_CLOUD=import.meta.env.VITE_CLD_CLOUD;
-const CLD_KEY=import.meta.env.VITE_CLD_KEY;
-const CLD_SECRET=import.meta.env.VITE_CLD_SECRET;
 export async function srcToBlob(src){return(await fetch(src)).blob();}
 async function blobToBase64(blob){return new Promise(res=>{const r=new FileReader();r.onload=()=>res(r.result.split(',')[1]);r.readAsDataURL(blob);});}
 function loadImage(src){return new Promise((res,rej)=>{const img=new Image();img.crossOrigin='anonymous';img.onload=()=>res(img);img.onerror=rej;img.src=src;});}
@@ -26,21 +23,9 @@ async function callVision(src,ft){const blob=await srcToBlob(src);const b64=awai
 export async function visionOCR(src){const r=await callVision(src,'TEXT_DETECTION');return r.fullTextAnnotation?.text||r.textAnnotations?.[0]?.description||'';}
 export async function visionLabels(src){const r=await callVision(src,'LABEL_DETECTION');return(r.labelAnnotations||[]).map(a=>({label:a.description,score:a.score}));}
 export async function visionObjects(src){const r=await callVision(src,'OBJECT_LOCALIZATION');return(r.localizedObjectAnnotations||[]).map(a=>({label:a.name,score:a.score}));}
-async function sha1hex(str){const buf=await crypto.subtle.digest('SHA-1',new TextEncoder().encode(str));return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');}
 export async function cloudinaryUpscale(src){
   const blob=await srcToBlob(src);
-  const ts=Math.floor(Date.now()/1000);
-  const sig=await sha1hex(`timestamp=${ts}${CLD_SECRET}`);
-  const fd=new FormData();
-  fd.append('file',blob,'image.png');
-  fd.append('timestamp',String(ts));
-  fd.append('api_key',CLD_KEY);
-  fd.append('signature',sig);
-  const up=await fetch(`https://api.cloudinary.com/v1_1/${CLD_CLOUD}/image/upload`,{method:'POST',body:fd});
-  if(!up.ok){const t=await up.text();throw new Error(`Cloudinary upload: ${up.status} — ${t}`);}
-  const{public_id,format}=await up.json();
-  const upscaleUrl=`https://res.cloudinary.com/${CLD_CLOUD}/image/upload/e_upscale/${public_id}.${format||'png'}`;
-  const r=await fetch(upscaleUrl);
-  if(!r.ok)throw new Error(`Cloudinary upscale failed (${r.status}) — check your plan supports e_upscale`);
-  return blobUrl(await r.blob());
+  const resp=await fetch('/api/upscale',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:blob});
+  if(!resp.ok){let msg=`Upscale failed (${resp.status})`;try{const j=await resp.json();msg=j.error||msg;}catch(_){}throw new Error(msg);}
+  return blobUrl(await resp.blob());
 }
